@@ -946,9 +946,12 @@ TEST_F(AgentIntegrationTest, SendsV4IdentityAcrossGrpcAndTracePropagation) {
 TEST_F(PingFailureIntegrationTest, ReconnectsPingStreamAfterResponseError) {
     ASSERT_NO_FATAL_FAILURE(StartStack());
 
+    // The second ping is the reopened session's. It must not wait for the next
+    // ping interval (60s, well past this timeout): the collector reports the
+    // agent as connected only from a session's first ping.
     ASSERT_TRUE(collector_.WaitFor([](const auto& snapshot) {
         return snapshot.ping_streams.size() >= 2 &&
-               !snapshot.pings.empty() &&
+               snapshot.pings.size() >= 2 &&
                has_result(snapshot, CollectorRpc::PingSession,
                           grpc::StatusCode::UNAVAILABLE, false);
     }, kWaitTimeout));
@@ -962,6 +965,7 @@ TEST_F(PingFailureIntegrationTest, ReconnectsPingStreamAfterResponseError) {
     ASSERT_FALSE(first_socket.empty());
     ASSERT_FALSE(second_socket.empty());
     EXPECT_EQ(std::stoll(second_socket), std::stoll(first_socket) + 1);
+    EXPECT_EQ(snapshot.pings[1].metadata.value("socketid").value_or(""), second_socket);
     EXPECT_TRUE(agent_->Enable());
 }
 
@@ -2316,7 +2320,7 @@ TEST_F(AgentIntegrationTest, ReconnectsAfterEndpointAndCommandStreamFailures) {
     ASSERT_NO_FATAL_FAILURE(StartStack());
 
     ASSERT_TRUE(collector_.WaitFor([](const auto& snapshot) {
-        return !snapshot.ping_streams.empty() &&
+        return !snapshot.pings.empty() &&
                !snapshot.command_streams_v2.empty();
     }, kWaitTimeout));
     const auto before = collector_.snapshot();
@@ -2329,8 +2333,11 @@ TEST_F(AgentIntegrationTest, ReconnectsAfterEndpointAndCommandStreamFailures) {
                         "command stream rejected after reconnect");
     ASSERT_TRUE(collector_.StartEndpoint(CollectorEndpoint::Agent));
 
+    // The ping stream was idle when its connection closed. Its replacement must
+    // ping within this timeout, not at the next ping interval (60s).
     ASSERT_TRUE(collector_.WaitFor([&before](const auto& snapshot) {
-        return snapshot.command_streams_v2.size() >=
+        return snapshot.pings.size() > before.pings.size() &&
+               snapshot.command_streams_v2.size() >=
                    before.command_streams_v2.size() + 2 &&
                has_result(snapshot, CollectorRpc::HandleCommandV2,
                           grpc::StatusCode::UNAVAILABLE, false);

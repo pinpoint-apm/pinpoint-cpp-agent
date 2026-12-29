@@ -2461,18 +2461,39 @@ namespace pinpoint {
                     return false;
                 }
             }
-            if (write_and_await_ping_stream() == STREAM_DONE) {
+            bool answered = write_and_await_ping_stream() != STREAM_DONE;
+            if (!answered) {
                 if (!start_ping_stream()) {
                     return false;
                 }
+                // Ping the reopened session now, as the first and a renewed one
+                // are: the collector reports the agent as connected only from a
+                // session's first ping, so leaving it to the next tick shows a
+                // live agent as shut down for a whole interval. Only once: if
+                // this ping fails too, the next tick reopens, so a collector
+                // that fails every session still sees one per interval.
+                // A stop requested before the new context was published found
+                // nothing to cancel; honor it here, not after the pong timeout.
+                if (!stopping()) {
+                    answered = write_and_await_ping_stream() != STREAM_DONE;
+                }
             }
 
+            // Wait for the next tick, checking on the way whether the session
+            // broke: reopened only at the tick, it would show the agent as shut
+            // down until then. A session whose last ping was not answered does
+            // wait for the tick: one session per interval, as above. Each check
+            // follows a wait, which paces a collector that answers and closes.
+            const auto next_ping = std::chrono::steady_clock::now() + tuning_.ping_interval;
             lock.lock();
-            if (ping_cv_.wait_for(lock, tuning_.ping_interval, [this]{ return stopping(); })) {
-                lock.unlock();
-                finish_ping_stream();
-                return true;
-            }
+            do {
+                const auto next_check = std::chrono::steady_clock::now() + tuning_.ping_check_interval;
+                if (ping_cv_.wait_until(lock, std::min(next_check, next_ping), [this]{ return stopping(); })) {
+                    lock.unlock();
+                    finish_ping_stream();
+                    return true;
+                }
+            } while (!(answered && ping_stream_closing_) && std::chrono::steady_clock::now() < next_ping);
         }
     }
 

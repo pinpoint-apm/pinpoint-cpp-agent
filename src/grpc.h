@@ -148,6 +148,9 @@ namespace pinpoint {
 
         /// Interval between ping writes on the agent ping stream.
         std::chrono::milliseconds ping_interval{60000};
+        /// How often the wait between two pings checks whether the stream has
+        /// broken (see GrpcAgent::run_ping_worker).
+        std::chrono::milliseconds ping_check_interval{5000};
 
         /// Interval between active-thread-count stream responses, and the cap
         /// on concurrently served streams (each owns a dedicated thread).

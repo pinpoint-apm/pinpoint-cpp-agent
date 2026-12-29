@@ -4783,6 +4783,8 @@ public:
     // Ack the ping and deliver a pong, off the worker thread like gRPC does.
     void pong() { reactor_->OnWriteDone(true); reactor_->OnReadDone(true); }
     void deliverOnDone() { reactor_->OnDone(grpc::Status::CANCELLED); }
+    // The connection or the server ends the call: the pending read fails first.
+    void breakOff() { reactor_->OnReadDone(false); deliverOnDone(); }
 
 private:
     grpc::ClientBidiReactor<v1::PPing, v1::PPing>* reactor_;
@@ -4904,6 +4906,49 @@ TEST_F(GrpcMockTest, GrpcAgentPromptOnDoneLogsNoWarning) {
     run_ping_finish_with_held_on_done(*mock_agent_service_, tuning, std::chrono::milliseconds(0), &log);
     EXPECT_EQ(log.find("still waiting"), std::string::npos) << log;
     EXPECT_EQ(log.find("[warning]"), std::string::npos) << log;
+}
+
+// A session that breaks between two pings is reopened at the next check, not at
+// the next ping (60s): the collector reports the agent as shut down until the
+// new session's first ping. A session whose ping was not answered does wait for
+// the next ping, so a failing collector is not retried at every check.
+TEST_F(GrpcMockTest, GrpcAgentReopensOnlyAnsweredPingStreamBetweenPings) {
+    GrpcClientTuning tuning;
+    tuning.ping_check_interval = std::chrono::milliseconds(20);
+    TestableGrpcAgent agent(mock_agent_service_.get(), tuning);
+    auto stub = std::make_unique<HeldPingAgentStub>();
+    auto* held = stub.get();
+    agent.setMockAgentStub(std::move(stub));
+
+    ScopedWorker ping_worker(
+        [&agent, held] {
+            agent.stopPingWorker();
+            // The mock ignores TryCancel, so a call left open by a failed
+            // expectation has to be ended here or the join would hang.
+            if (auto* stream = held->stream()) stream->deliverOnDone();
+        },
+        [&agent] { agent.sendPingWorker(); });
+    const auto pinged_on_new_stream = [held](const HeldPingStream* previous) {
+        return wait_for_condition([held, previous] {
+            const auto* stream = held->stream();
+            return stream != previous && stream->writePending();
+        }, std::chrono::seconds(3));
+    };
+
+    ASSERT_TRUE(pinged_on_new_stream(nullptr));
+    auto* answered = held->stream();
+    answered->pong();
+    // Let the worker take the pong and park in its interval wait.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    answered->breakOff();
+    ASSERT_TRUE(pinged_on_new_stream(answered))
+        << "a session that broke between two pings must be replaced before the next ping";
+
+    auto* unanswered = held->stream();
+    unanswered->breakOff();
+    std::this_thread::sleep_for(10 * tuning.ping_check_interval);
+    EXPECT_EQ(held->stream(), unanswered)
+        << "a session whose ping failed must not be replaced before the next ping";
 }
 
 TEST_F(GrpcMockTest, GrpcAgentLogsPeriodicallyWhileWaitingForRegistration) {
