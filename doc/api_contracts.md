@@ -157,6 +157,10 @@ The C API's `start_time_ms` arguments take **milliseconds** since the Unix epoch
 these are true**:
 
 1. `Pinpoint-TraceID` is present and parses as `agentId^startTime^sequence`.
+   A 16-byte id (V2), `<base64url 22 chars>^2^0`, has the same three fields and
+   is passed on as received, whatever `TraceIdVersion` this agent uses. Its
+   first field is not an agent id and its second is a version, not a time. An id
+   with a version this agent does not know (`1`–`255`) is passed on too.
 2. `Pinpoint-SpanID` is present.
 3. `Pinpoint-pSpanID` is present.
 

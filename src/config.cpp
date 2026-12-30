@@ -545,6 +545,7 @@ namespace pinpoint {
         {"ServiceName", REF(service_name_), FIXED, env::SERVICE_NAME},
         {"ApiKey", REF(api_key_), FIXED, env::API_KEY},
         {"ClusterNamespace", REF(cluster_namespace_), FIXED, env::CLUSTER_NAMESPACE},
+        {"TraceIdVersion", REF(trace_id_version_), FIXED, env::TRACE_ID_VERSION},
         // FIXED, not RELOAD: make_agent() is the only consumer and it reads
         // this once, when the agent is constructed, so a reload can never start
         // or stop tracing. Tagged FIXED the running value is retained and the
@@ -1067,6 +1068,8 @@ namespace pinpoint {
                 config->identity_resolved_ = false;
             }
         }
+
+        in_range(config->trace_id_version_, 1, 2, defaults::TRACE_ID_VERSION, "trace id version");
 
         in_range(config->collector.agent_port, MIN_PORT, MAX_PORT, defaults::AGENT_PORT, "collector agent port");
         in_range(config->collector.span_port, MIN_PORT, MAX_PORT, defaults::SPAN_PORT, "collector span port");

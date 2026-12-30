@@ -1453,6 +1453,52 @@ TEST_F(SpanTest, ParseTraceIdNumericOverflowRejectedTest) {
     EXPECT_TRUE(tid.empty()) << "an int64-overflowing StartTime should parse to empty";
 }
 
+// A 16-byte id (V2) from a caller, or one with a version this agent does not
+// know, reaches every place that carries the transaction id unchanged.
+TEST_F(SpanTest, InboundV2TraceIdIsCarriedUnchangedTest) {
+    // '-' and '_' are the base64url characters outside [a-zA-Z0-9].
+    const std::string encoded = "AZ-_AbCdEfGhIjKlMnOpQg";
+    for (const int64_t version : {TraceId::kVersion2, int64_t{255}}) {
+        const std::string wire = encoded + "^" + std::to_string(version) + "^0";
+        SCOPED_TRACE(wire);
+        const auto expect_id = [&](const v1::PTransactionId& id) {
+            EXPECT_EQ(id.agentid(), encoded);
+            EXPECT_EQ(id.agentstarttime(), version);
+            EXPECT_EQ(id.sequence(), 0);
+        };
+
+        MockTraceContextReader reader;
+        reader.SetContext(HEADER_TRACE_ID, wire);
+        reader.SetContext(HEADER_SPAN_ID, "555");
+        reader.SetContext(HEADER_PARENT_SPAN_ID, "111");
+        SpanImpl span(mock_agent_service_.get(), "test-op", "test-rpc");
+        extract_context(span, *mock_agent_service_, reader);
+        EXPECT_EQ(span.GetTraceId(), wire);
+
+        MockTraceContextWriter log_writer;
+        span.SetLogging(log_writer);
+        EXPECT_EQ(log_writer.Get("PtxId").value(), wire);
+
+        MockTraceContextWriter writer;
+        auto event = span.NewSpanEvent("outbound-call");
+        event->InjectContext(writer);
+        EXPECT_EQ(writer.Get(HEADER_TRACE_ID).value(), wire);
+
+        google::protobuf::Arena arena;
+        auto async_span = span.NewAsyncSpan("async-op");
+        async_span->EndSpan();
+        expect_id(build_grpc_span_chunk(std::move(mock_agent_service_->recorded_spans_.back()), &arena)
+                      ->transactionid());
+
+        event->EndEvent();
+        span.EndSpan();
+        expect_id(build_grpc_span(std::move(mock_agent_service_->recorded_spans_.back()), &arena)
+                      ->transactionid());
+        expect_id(build_exception_metadata(span.getSpanData()->getTraceId(), 555, "/api", {}, &arena)
+                      ->transactionid());
+    }
+}
+
 // ========== TraceId::toString Tests ==========
 //
 // toString() serializes the trace id to its wire form with to_chars into a fixed

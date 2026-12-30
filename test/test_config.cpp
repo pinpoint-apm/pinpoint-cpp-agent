@@ -2393,6 +2393,31 @@ TEST_F(ConfigTest, ClusterNamespaceTest) {
     EXPECT_EQ(from_env->cluster_namespace_, "env.ns");
 }
 
+// TraceIdVersion (the Java agent's profiler.traceid.version): 1 by default,
+// outranked by the environment, and anything but 1 or 2 falls back to 1.
+TEST_F(ConfigTest, TraceIdVersionTest) {
+    const std::string base =
+        "ApplicationName: txid-app\n"
+        "UidVersion: v3\n"
+        "Collector:\n"
+        "  GrpcHost: localhost\n";
+    const auto version_of = [&](const std::string& line) {
+        set_config_string(base + line);
+        auto config = make_config();
+        return config ? config->trace_id_version_ : -1;
+    };
+
+    EXPECT_EQ(version_of(""), 1);
+    EXPECT_EQ(version_of("TraceIdVersion: 1\n"), 1);
+    EXPECT_EQ(version_of("TraceIdVersion: 2\n"), 2);
+    EXPECT_EQ(version_of("TraceIdVersion: 0\n"), 1);
+    EXPECT_EQ(version_of("TraceIdVersion: 3\n"), 1);
+    EXPECT_EQ(version_of("TraceIdVersion: v2\n"), 1);
+
+    setenv(full_env(env::TRACE_ID_VERSION).c_str(), "2", 1);
+    EXPECT_EQ(version_of("TraceIdVersion: 1\n"), 2);
+}
+
 TEST_F(ConfigTest, MakeConfigV4ReloadKeepsAgentIdWithoutWarning) {
     set_config_string(
         "ApplicationName: v4-reload-app\n"
@@ -2603,6 +2628,7 @@ TEST_F(ConfigTest, RetainNonReloadableFromCopiesNonReloadableFieldsTest) {
     old_config->service_name_ = "old-service";
     old_config->api_key_ = "old-key";
     old_config->cluster_namespace_ = "old-ns";
+    old_config->trace_id_version_ = 2;
     old_config->object_name_version_ = 1;
     old_config->identity_resolved_ = true;
     old_config->collector.host = "old.host";
@@ -2620,6 +2646,7 @@ TEST_F(ConfigTest, RetainNonReloadableFromCopiesNonReloadableFieldsTest) {
     new_config.service_name_ = "new-service";
     new_config.api_key_ = "new-key";
     new_config.cluster_namespace_ = "new-ns";
+    new_config.trace_id_version_ = 1;
     new_config.object_name_version_ = 4;
     new_config.identity_resolved_ = false;
     new_config.collector.host = "new.host";
@@ -2636,6 +2663,7 @@ TEST_F(ConfigTest, RetainNonReloadableFromCopiesNonReloadableFieldsTest) {
     EXPECT_EQ(new_config.service_name_, "old-service");
     EXPECT_EQ(new_config.api_key_, "old-key");
     EXPECT_EQ(new_config.cluster_namespace_, "old-ns");
+    EXPECT_EQ(new_config.trace_id_version_, 2);
     EXPECT_EQ(new_config.object_name_version_, 1);
     EXPECT_TRUE(new_config.identity_resolved_);
     EXPECT_EQ(new_config.collector.host, "old.host");

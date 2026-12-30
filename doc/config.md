@@ -123,12 +123,26 @@ pinpoint::StartAgent(options);
 | `ServiceName` | `PINPOINT_CPP_SERVICE_NAME` | string | `""` | **Required for `UidVersion: v4` (the default)** (3–254 chars, `[a-zA-Z0-9._-]`); a missing or invalid value aborts agent startup. Unused for v1/v3. |
 | `ApiKey` | `PINPOINT_CPP_API_KEY` | string | `""` | Optional for `UidVersion: v4`; sent as the gRPC `apikey` header only when set. Unused for v1/v3. Never logged in plaintext. |
 | `ClusterNamespace` | `PINPOINT_CPP_CLUSTER_NAMESPACE` | string | `""` | Keeps this agent's traces apart from another Pinpoint cluster's, as the Java agent's `profiler.cluster.namespace` does. When set, outbound calls send it as `Pinpoint-pAppNamespace`, and an inbound request whose `Pinpoint-pAppNamespace` is a different value (an empty one included) starts a new trace instead of continuing the caller's. An inbound request without the header still continues. Empty: no header is sent and none is checked. Compared exactly, not trimmed. |
+| `TraceIdVersion` | `PINPOINT_CPP_TRACE_ID_VERSION` | int | `1` | Version of the transaction ids this agent creates, as the Java agent's `profiler.traceid.version`: `1` or `2`. Any other value logs a warning and uses `1`. See [Transaction Id Versions](#transaction-id-versions). |
 | `ActiveProfile` | `PINPOINT_CPP_ACTIVE_PROFILE` | string | `""` | Name of the `Profile.<name>` subtree applied over the top-level keys. See [Profiles](#profiles). Reloadable. |
 | `Enable` | `PINPOINT_CPP_ENABLE` | bool | `true` | Set `false` to disable tracing without code changes. **`StartAgent()` then returns `false`** and installs no agent — that is the success path for a deliberate disable, not a failure. See [Disabling the Agent](troubleshooting.md#disabling-the-agent). Startup-only: read once when the agent is constructed, so a reload cannot start or stop tracing. |
 
 > **Note:** The Pinpoint service type (formerly the `ApplicationType` YAML key) is no longer a configuration option. It is passed in code as `AgentOptions::app_type` and defaults to `APP_TYPE_CPP` (`1300`).
 
 > **Agent id:** the agent id is not configurable. It is always auto-generated at startup as a 22-char URL-safe Base64 UUIDv7, so every process — including sibling pre-fork workers — gets a unique id. Use `AgentName` for a stable, human-readable label; it need not be unique. See the [Pre-fork Integration Guide](prefork.md).
+
+### Transaction Id Versions
+
+| `TraceIdVersion` | Id of a new transaction |
+|---|---|
+| `1` (default) | `<agent id>^<agent start time>^<sequence>` |
+| `2` | `<base64url 22 chars>^2^0`: 16 bytes, epoch milliseconds (48 bits) and random (80 bits) |
+
+The option decides only the ids this agent creates. An inbound id of either version is continued unchanged.
+
+> **Before setting `2`:** upgrade the Collector and the Web to a version that supports V2 ids ([pinpoint#14955](https://github.com/pinpoint-apm/pinpoint/issues/14955), milestone 4.1.0), and do not roll them back after that. An older Collector stores a V2 span as a V1 id.
+
+The Web shows a V2 id as 32 hex characters, while `GetTraceId()` and the `PtxId` log field keep `<base64url 22 chars>^2^0`. The Web finds the transaction by either.
 
 ### Identity Versions
 
@@ -574,6 +588,7 @@ are **non-reloadable** — changing them requires an application restart.
 |---|---|---|
 | Agent toggle | `Enable` | No — it is read once, when the agent is constructed, so a reload could neither start nor stop tracing. The running value is retained and the attempt is warned about, like any other non-reloadable field. |
 | Agent identity | `ApplicationName`, `AgentName`, `UidVersion`, `ServiceName`, `ApiKey`, `ClusterNamespace` | No |
+| Transaction id | `TraceIdVersion` | No |
 | Collector / gRPC transport | `Collector.Host`, `Collector.AgentPort`, `Collector.SpanPort`, `Collector.StatPort`, `Collector.Grpc.*`, `Collector.AgentInfo.*`, `Collector.SpanBatch.*` | No |
 | Stat pipeline | `Stat.Enable`, `Stat.BatchCount`, `Stat.BatchInterval` | No |
 | URL statistics | `Http.CollectUrlStat`, `Http.UrlStat*` | No |

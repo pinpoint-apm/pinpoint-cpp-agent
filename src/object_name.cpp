@@ -121,6 +121,20 @@ namespace pinpoint {
         return uuid;
     }
 
+    Uuid generate_trace_id_v2() {
+        // Per thread, not per call: this runs for every new sampled trace.
+        thread_local absl::BitGen gen;
+        const auto now_ms = static_cast<uint64_t>(
+            to_milli_seconds(std::chrono::system_clock::now()));
+
+        Uuid id;
+        id.msb = (now_ms << 16) | (absl::Uniform<uint64_t>(gen) & 0xFFFFULL);
+        // The pid separates forked siblings that inherited the same generator
+        // state; see generate_uuid_v7().
+        id.lsb = absl::Uniform<uint64_t>(gen) ^ static_cast<uint64_t>(getpid());
+        return id;
+    }
+
     static bool is_id_char(char c) {
         return (c >= 'a' && c <= 'z') ||
                (c >= 'A' && c <= 'Z') ||

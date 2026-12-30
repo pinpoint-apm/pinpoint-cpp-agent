@@ -50,8 +50,15 @@
     * Internal-only — not part of the public API. Application code observes a
     * trace id through Span::GetTraceId(), which returns the serialized wire
     * form (`agentId^startTime^sequence`) as a std::string.
+    *
+    * A 16-byte id (V2) travels in the same three fields: AgentId holds its
+    * unpadded base64url form (22 chars), StartTime the version (1-255 are
+    * reserved for it, no real start time is that small) and Sequence 0.
     */
    struct TraceId {
+      /// StartTime of a V2 id.
+      static constexpr int64_t kVersion2 = 2;
+
       // Held by shared_ptr so the copies (SpanData storing it, NewAsyncSpan
       // cloning the parent's, ExceptionMeta queueing it) never re-copy the
       // agent-id bytes. May be null (default/unset).

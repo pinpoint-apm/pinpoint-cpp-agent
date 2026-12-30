@@ -399,7 +399,8 @@ pt_span_destroy(span);  /* release the handle              */
 ### Inspecting span state
 
 ```c
-/* Wire form "<agent_id>^<start_time>^<sequence>", snprintf semantics:
+/* Wire form "<agent_id>^<start_time>^<sequence>", or "<base64url 22 chars>^2^0"
+ * for a 16-byte id (V2, see config.md); treat it as opaque. snprintf semantics:
  * the return value is the full length; PT_TRACE_ID_MAX never truncates. */
 char tid[PT_TRACE_ID_MAX];
 pt_span_get_trace_id(span, tid, sizeof(tid));

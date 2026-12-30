@@ -38,6 +38,7 @@
 #include "noop.h"
 #include "agent.h"
 #include "global_agent.h"
+#include "object_name.h"
 #include "sql.h"
 #include "utility.h"
 
@@ -193,6 +194,7 @@ namespace pinpoint {
         agent_name_ = cfg->agent_name_;
         service_name_ = cfg->service_name_;
         cluster_namespace_ = cfg->cluster_namespace_;
+        trace_id_version_ = cfg->trace_id_version_;
 
         // Shared (see the member declarations): build_runtime() below hangs
         // both sinks off every runtime generation so spans reach them without
@@ -1466,7 +1468,10 @@ namespace pinpoint {
 
     // Transaction ids are agentId^startTime^sequence. The agent id is checked
     // for charset only (the 24-char limit applies to self registration, not to
-    // inbound ids), and anything after the third field is ignored. Warnings are
+    // inbound ids), and anything after the third field is ignored. A V2 id
+    // (<base64url 22 chars>^2^0) has the same shape and is kept as received, as
+    // is one with a version this agent does not know: rejecting it would break
+    // the trace here once a later version exists. Warnings are
     // throttled per reason: a malformed header is peer-controlled input that can
     // recur once per request.
     TraceId TraceId::parseTraceId(std::string_view txid) noexcept try {
@@ -1532,6 +1537,9 @@ namespace pinpoint {
     }
 
     TraceId AgentImpl::generateTraceId() {
+        if (trace_id_version_ == TraceId::kVersion2) {
+            return TraceId{base64_encode_uuid(generate_trace_id_v2()), TraceId::kVersion2, 0};
+        }
         // Allocation-free: agent_id_ is already a shared string that is
         // immutable once spans can be created (see its declaration), so every
         // TraceId minted here — and every downstream copy (async child span,

@@ -36,6 +36,7 @@ namespace pinpoint {
         constexpr int AGENT_PORT = 9991;
         constexpr int SPAN_PORT = 9993;
         constexpr int STAT_PORT = 9992;
+        constexpr int TRACE_ID_VERSION = 1;
         constexpr int STAT_BATCH_COUNT = 6;
         constexpr int STAT_INTERVAL_MS = 5000;
         constexpr int SAMPLING_COUNTER_RATE = 1;
@@ -101,6 +102,7 @@ namespace pinpoint {
         constexpr const char* SERVICE_NAME = "SERVICE_NAME";
         constexpr const char* API_KEY = "API_KEY";
         constexpr const char* CLUSTER_NAMESPACE = "CLUSTER_NAMESPACE";
+        constexpr const char* TRACE_ID_VERSION = "TRACE_ID_VERSION";
         constexpr const char* LOG_LEVEL = "LOG_LEVEL";
         constexpr const char* LOG_FILE_PATH = "LOG_FILE_PATH";
         constexpr const char* LOG_MAX_FILE_SIZE = "LOG_MAX_FILE_SIZE";
@@ -286,6 +288,10 @@ namespace pinpoint {
         // Pinpoint-pAppNamespace and compared against the inbound one, whose
         // mismatch starts a new trace. Empty = unset (no header, no check).
         std::string cluster_namespace_;
+        // The Java agent's profiler.traceid.version: version of the transaction
+        // ids this agent creates (1 or 2). Inbound ids of either are continued
+        // regardless. See AgentImpl::generateTraceId().
+        int trace_id_version_ = defaults::TRACE_ID_VERSION;
 
         // gRPC protocol.version header wire value (V1=100, V4=400).
         int protocol_version() const { return object_name_version_ == 4 ? 400 : 100; }

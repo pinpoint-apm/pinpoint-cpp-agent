@@ -16,15 +16,19 @@
 
 #include "../src/object_name.h"
 #include "../src/logging.h"
+#include "../src/utility.h"
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace pinpoint {
@@ -116,6 +120,43 @@ TEST(UuidV7, VersionAndVariantBits) {
         // variant (top 2 bits of lsb) must be 0b10.
         EXPECT_EQ((uuid.lsb >> 62) & 0x3u, 0x2u);
     }
+}
+
+TEST(TraceIdV2, LeadsWithEpochMillisAndIsUnique) {
+    const auto now_ms = [] {
+        return static_cast<uint64_t>(to_milli_seconds(std::chrono::system_clock::now()));
+    };
+    std::set<std::string> seen;
+    for (int i = 0; i < 1000; ++i) {
+        const auto before = now_ms();
+        const Uuid id = generate_trace_id_v2();
+        EXPECT_GE(id.msb >> 16, before);
+        EXPECT_LE(id.msb >> 16, now_ms());
+        seen.insert(base64_encode_uuid(id));
+    }
+    EXPECT_EQ(seen.size(), 1000u);
+}
+
+// Forked siblings inherit this thread's generator state and can create an id in
+// the same millisecond, so the random part alone must tell them apart.
+TEST(TraceIdV2, ForkedSiblingsDiffer) {
+    generate_trace_id_v2();  // seeds the generator before the forks
+    const auto id_in_child = [] {
+        int fds[2];
+        EXPECT_EQ(pipe(fds), 0);
+        const pid_t pid = fork();
+        if (pid == 0) {
+            const Uuid id = generate_trace_id_v2();
+            _exit(write(fds[1], &id, sizeof(id)) == sizeof(id) ? 0 : 1);
+        }
+        Uuid id;
+        EXPECT_EQ(read(fds[0], &id, sizeof(id)), static_cast<ssize_t>(sizeof(id)));
+        waitpid(pid, nullptr, 0);
+        close(fds[0]);
+        close(fds[1]);
+        return id;
+    };
+    EXPECT_NE(id_in_child().lsb, id_in_child().lsb);
 }
 
 TEST(UuidV7, EncodesTo22CharsAndIsUnique) {

@@ -36,6 +36,7 @@
 #include "../src/grpc.h"
 #include "../src/config.h"
 #include "../src/noop.h"
+#include "../src/object_name.h"
 #include "../src/span.h"
 #include "../src/stat.h"
 #include "../src/url_stat.h"
@@ -339,6 +340,46 @@ TEST_F(AgentImplTest, GenerateTraceIdIncrementsSequence) {
     EXPECT_EQ(tid2.agentId(), "test-agent-id");
     EXPECT_EQ(tid1.StartTime, tid2.StartTime);
     EXPECT_LT(tid1.Sequence, tid2.Sequence);
+}
+
+// TraceIdVersion: 2 — a new transaction gets a 16-byte id in its canonical
+// 22-character form, and a V1 id from a caller is still continued.
+TEST_F(AgentImplTest, TraceIdVersion2CreatesV2IdsAndContinuesV1) {
+    auto cfg = make_test_config();
+    cfg->trace_id_version_ = 2;
+    auto agent = make_test_agent(cfg);
+
+    const auto tid1 = agent->generateTraceId();
+    const auto tid2 = agent->generateTraceId();
+    for (const auto& tid : {tid1, tid2}) {
+        ASSERT_EQ(tid.agentId().size(), 22u);
+        const auto bytes = base64_decode_uuid(tid.agentId());
+        ASSERT_TRUE(bytes.has_value());
+        EXPECT_EQ(base64_encode_uuid(*bytes), tid.agentId()) << "canonical form";
+        EXPECT_EQ(tid.toString(), std::string(tid.agentId()) + "^2^0");
+        EXPECT_EQ(TraceId::parseTraceId(tid.toString()).toString(), tid.toString());
+    }
+    EXPECT_NE(tid1.agentId(), tid2.agentId());
+
+    for (int i = 0; i < 500 && !agent->Enable(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(agent->Enable());
+    auto root = agent->NewSpan("test-op", "/test/rpc");
+    const auto root_id = TraceId::parseTraceId(root->GetTraceId());
+    EXPECT_EQ(root_id.agentId().size(), 22u) << root->GetTraceId();
+    EXPECT_EQ(root_id.StartTime, TraceId::kVersion2);
+    root->EndSpan();
+
+    std::map<std::string, std::string> headers{
+        {std::string(HEADER_TRACE_ID), "upstream-agent^1700000000^7"},
+        {std::string(HEADER_SPAN_ID), "555"},
+        {std::string(HEADER_PARENT_SPAN_ID), "111"},
+    };
+    auto continued = agent->NewSpan("test-op", "/test/rpc", "", headers);
+    EXPECT_EQ(continued->GetTraceId(), "upstream-agent^1700000000^7");
+    continued->EndSpan();
+    agent->Shutdown();
 }
 
 TEST_F(AgentImplTest, NewSpanReturnsValidSpan) {

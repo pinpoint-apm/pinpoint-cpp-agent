@@ -450,6 +450,10 @@ namespace pinpoint {
         ///        wire form (`agentId^startTime^sequence`), or an empty string
         ///        when the span carries no trace (e.g. a noop/unsampled span).
         ///
+        /// A 16-byte id (V2) has the form `<base64url 22 chars>^2^0`: its first
+        /// field is not an agent id and its second is a version, not a time. A
+        /// caller can send one whatever `TraceIdVersion` this agent uses.
+        ///
         /// Subject to the span's single-thread contract like every other
         /// method: call it on the thread that uses the span and hand the
         /// returned string to other threads (a logger, a metrics tag). A call

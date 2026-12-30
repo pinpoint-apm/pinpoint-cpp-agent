@@ -67,6 +67,13 @@ namespace pinpoint {
     Uuid generate_uuid_v7();
 
     /**
+     * @brief Generate a 16-byte transaction id (V2), laid out as the Java
+     *        agent's: unix epoch ms (48 bits) followed by 80 random bits. Not a
+     *        UUID: no version or variant bits.
+     */
+    Uuid generate_trace_id_v2();
+
+    /**
      * @brief Encode a UUID into a 22-character URL-and-filename-safe Base64 string
      *        (RFC 4648 section 5, padding removed): msb big-endian into
      *        bytes[0..7], lsb into bytes[8..15], then URL-safe base64.

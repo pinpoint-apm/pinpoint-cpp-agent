@@ -227,7 +227,7 @@ namespace pinpoint {
         // per-request hot path (InjectContext, SpanData ctor, generateTraceId).
         std::string app_name_;
         int32_t app_type_{};
-        // Held as a shared string so generateTraceId() can seed every new
+        // Held as a shared string so generateTraceId() can seed every new V1
         // TraceId with a refcount bump instead of a per-trace allocation.
         // Written only by the ctor, so it is immutable for the agent's whole
         // lifetime and safe to read from any thread. Never null.
@@ -235,6 +235,7 @@ namespace pinpoint {
         std::string agent_name_;
         std::string service_name_;
         std::string cluster_namespace_;
+        int trace_id_version_{};
 
         std::unique_ptr<ApiIdCache> api_cache_{};
         // Distinguishes this agent's front-cache entries from a previous

@@ -737,6 +737,10 @@ pt_span_t pt_span_new_async_span(pt_span_t span, const char* async_operation);
  * length needed, so callers can size a buffer with a first zero-length call.
  * PT_TRACE_ID_MAX is a buffer size that never truncates.
  *
+ * A 16-byte id (V2) has the form `"<base64url 22 chars>^2^0"`: its first field
+ * is not an agent id and its second is a version, not a time. A caller can send
+ * one whatever `TraceIdVersion` this agent uses.
+ *
  * @return Length of the trace id in bytes, excluding the NUL terminator; 0 for
  *         a span that carries no trace (e.g. a noop/unsampled span). On such a
  *         result the buffer is set to an empty string when @p buf_size > 0.

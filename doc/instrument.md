@@ -249,6 +249,11 @@ if (!sampled) {
 }
 ```
 
+Treat the trace id as an opaque string. A 16-byte id (V2) is
+`<base64url 22 chars>^2^0`, so code that splits it by `^` gets neither an agent
+id nor a start time. A caller can send one even when this agent creates V1 ids.
+See [Transaction Id Versions](config.md#transaction-id-versions).
+
 ### Linking Application Logs to the Trace
 
 The Pinpoint Web UI can list the application log lines belonging to a

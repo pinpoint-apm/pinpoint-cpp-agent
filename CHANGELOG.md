@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- **`TraceIdVersion: 2` creates 16-byte transaction ids (V2), as the Java
+  agent's `profiler.traceid.version` does.** The default is `1`, so nothing
+  changes unless it is set (env `PINPOINT_CPP_TRACE_ID_VERSION`). A V2 id is
+  `<base64url 22 chars>^2^0`. Upgrade the Collector and the Web to a version
+  that supports V2 before setting it, and do not roll them back after that.
+  V2 ids from a caller are passed on unchanged with either value, as before, so
+  code that splits `GetTraceId()` by `^` has to handle them. Documented in
+  [Configuration Guide § Transaction Id Versions](doc/config.md#transaction-id-versions).
+
 ### Fixed
 
 - **A broken ping session is noticed within 5 s, and the one that replaces it
